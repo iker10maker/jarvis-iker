@@ -1,0 +1,162 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="JARVIS - Asistente personal de Iker como en Iron Man">
+<!-- Manifest inline para PWA (instalable en móvil y desktop) -->
+<link rel="manifest" href="data:application/manifest+json,{
+'name': 'J.A.R.V.I.S - Iker',
+'short_name': 'JARVIS',
+'description': 'Asistente IA estilo Iron Man para Iker',
+'start_url': './',
+'display': 'standalone',
+'background_color': '#000000',
+'theme_color': '#00ffff',
+'icons': [
+{
+'src': 'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌀</text></svg>',
+'sizes': '192x192',
+'type': 'image/svg+xml'
+},
+{
+'src': 'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🌀</text></svg>',
+'sizes': '512x512',
+'type': 'image/svg+xml'
+}
+]
+}">
+
+<title>J.A.R.V.I.S - Iker Edition</title>
+<style>
+body { margin:0; height:100vh; background:#000; color:#0ff; font-family:'Courier New', monospace; display:flex; justify-content:center; align-items:center; overflow:hidden; }
+.hud { font-size:3rem; letter-spacing:6px; animation:pulse 3s infinite; }
+.circle { width:320px; height:320px; border:4px solid #0ff; border-radius:50%; margin:20px auto; position:relative; animation:rotate 25s linear infinite; }
+.circle::before { content:''; position:absolute; width:100%; height:100%; border:4px solid #0ff; border-radius:50%; opacity:0.3; animation:rotate-reverse 18s linear infinite; }
+.status { font-size:1.5rem; min-height:60px; margin:20px; text-align:center; }
+button { padding:15px 50px; font-size:1.4rem; background:#000; color:#0ff; border:3px solid #0ff; cursor:pointer; }
+@keyframes pulse { 0%,100%{opacity:0.6} 50%{opacity:1} }
+@keyframes rotate { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
+@keyframes rotate-reverse { from{transform:rotate(360deg)} to{transform:rotate(0deg)} }
+</style>
+</head>
+<body>
+<div style="text-align:center; max-width:90%;">
+<div class="hud">J.A.R.V.I.S</div>
+<div class="circle"></div>
+<div class="status" id="status">Listo. Di: "Jarvis préndete" (o inicia micrófono)</div>
+<button onclick="toggleListening()">Iniciar / Detener Micrófono</button>
+</div>
+
+<script>
+const status = document.getElementById('status');
+let isActive = false;
+let recognition;
+
+// ── TU CLAVE GROQ (GRATIS, regístrate en console.groq.com) ──
+const GROQ_API_KEY = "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" // ← CAMBIA ESTO
+
+const SYSTEM_PROMPT = `Eres JARVIS, el asistente de Iker (como Tony Stark). Habla en español mexicano sarcástico y cool. Responde breve, máximo 2 frases. Usa "señor", "jefe" o "patrón".`;
+
+// Voz
+const synth = window.speechSynthesis;
+let voice;
+function loadVoice() {
+voice = synth.getVoices().find(v => v.lang.includes('es')) || synth.getVoices()[0];
+}
+synth.onvoiceschanged = loadVoice;
+loadVoice();
+
+function speak(text) {
+const ut = new SpeechSynthesisUtterance(text);
+if (voice) ut.voice = voice;
+ut.rate = 1.15; ut.pitch = 0.85;
+synth.speak(ut);
+status.textContent = `JARVIS: ${text.substring(0,80)}...`;
+}
+
+// IA Groq
+async function askGroq(msg) {
+status.textContent = "Pensando..."
+try {
+const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+method: "POST",
+headers: { "Content-Type": "application/json", "Authorization": `Bearer ${GROQ_API_KEY}` },
+body: JSON.stringify({
+model: "llama-3.3-70b-versatile",
+messages: [{role:"system", content:SYSTEM_PROMPT}, {role:"user", content:msg}],
+temperature: 0.7, max_tokens: 250
+})
+});
+const data = await res.json();
+const reply = data.choices[0].message.content.trim();
+speak(reply);
+} catch(e) {
+speak("Error con la conexión, jefe. Revisa la clave Groq o internet.");
+}
+}
+
+// Reconocimiento
+if ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window) {
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+recognition = new SpeechRecognition();
+recognition.lang = 'es-MX';
+recognition.continuous = true;
+recognition.interimResults = false;
+
+recognition.onresult = async (event) => {
+const text = event.results[event.results.length-1][0].transcript.toLowerCase().trim();
+console.log("Escuché:", text);
+status.textContent = `Tú: ${text}`;
+
+if (!isActive) {
+if (text.includes("jarvis préndete") || text.includes("jarvis prende") || text.includes("jarvis enciende")) {
+isActive = true;
+speak("Sistema activado, señor Iker. ¿En qué le sirvo?");
+}
+} else {
+if (text.includes("jarvis apágate") || text.includes("jarvis apaga") || text.includes("jarvis apaga el sistema")) {
+isActive = false;
+speak("Sistema apagado. Hasta luego, patrón.");
+} else {
+await askGroq(text);
+}
+}
+};
+
+recognition.onerror = () => status.textContent = "Error de mic (permiso o conexión)"
+recognition.onend = () => { if (recognition && document.hasFocus()) recognition.start(); };
+} else {
+status.textContent = "Tu navegador no soporta voz (usa Chrome)"
+}
+
+function toggleListening() {
+if (!recognition) return;
+if (recognition.running || recognition.active) {
+recognition.stop();
+recognition.running = false;
+speak("Micrófono detenido.");
+} else {
+recognition.start();
+recognition.running = true;
+speak("Micrófono activado. Di 'Jarvis préndete' para despertar.");
+}
+}
+
+// Auto-inicio
+window.onload = () => {
+setTimeout(() => {
+if (recognition) {
+recognition.start();
+recognition.running = true;
+status.textContent = "Escuchando... Di 'Jarvis préndete'"
+}
+}, 1000);
+};
+</script>
+</body>
+</html>
